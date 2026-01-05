@@ -1,0 +1,169 @@
+library IEEE;
+use IEEE.STD_LOGIC_1164.ALL;
+use IEEE.NUMERIC_STD.ALL;
+
+entity fsm is
+  port (
+    clk        : in  std_logic;
+    rst        : in  std_logic;
+    Sa, Sb     : in  std_logic;
+    PA, PB     : in  std_logic;
+    A_R, A_Y, A_G     : out std_logic;
+    B_R, B_Y, B_G     : out std_logic;
+    P_A_Walk, P_A_Dont : out std_logic;
+    P_B_Walk, P_B_Dont : out std_logic
+  );
+end entity fsm;
+
+architecture rtl of fsm is
+
+  
+  constant CLK_MAX  : unsigned(26 downto 0) := to_unsigned(100_000_000-1, 27);
+  signal clk_div_cnt: unsigned(26 downto 0) := (others=>'0');
+  signal sec_tick   : std_logic := '0';
+
+  
+  constant A_GREEN_MIN  : integer := 10;
+  constant YELLOW_T     : integer := 2;
+  constant B_GREEN_BASE : integer := 10;
+  constant PED_WALK_T   : integer := 3;
+
+  
+type state_t is (
+  S_A_GREEN,   
+  S_A_YELLOW,
+  S_PB_WALK,   
+  S_B_GREEN,
+  S_B_YELLOW,
+  S_PA_WALK    
+);
+ signal state     : state_t := S_A_GREEN;
+  signal timer_s   : integer range 0 to 3600 := 0;
+  signal b_ext_req : std_logic := '0';
+  signal ped_req_A, ped_req_B : std_logic := '0';
+
+
+begin
+
+  
+  process(clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        clk_div_cnt <= (others=>'0');
+        sec_tick    <= '0';
+      elsif clk_div_cnt = CLK_MAX then
+        clk_div_cnt <= (others=>'0');
+        sec_tick    <= '1';
+      else
+        clk_div_cnt <= clk_div_cnt + 1;
+        sec_tick    <= '0';
+      end if;
+    end if;
+  end process;
+
+ 
+  process(clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        state     <= S_A_GREEN;
+        timer_s   <= 0;
+        ped_req_A <= '0';
+        ped_req_B <= '0';
+        b_ext_req <= '0';
+      else
+        
+        if PA = '1' then ped_req_A <= '1'; end if;
+        if PB = '1' then ped_req_B <= '1'; end if;
+
+        
+        if sec_tick = '1' then
+          timer_s <= timer_s + 1;
+        end if;
+
+        case state is
+          when S_A_GREEN =>
+            if timer_s >= A_GREEN_MIN and Sb = '1' then
+              state   <= S_A_YELLOW;
+              timer_s <= 0;
+            end if;
+
+          when S_A_YELLOW =>
+            if timer_s >= YELLOW_T then
+              if ped_req_B = '1' then
+                state     <= S_PB_WALK;
+                ped_req_B <= '0';
+              else
+                state <= S_B_GREEN;
+              end if;
+              timer_s <= 0;
+            end if;
+
+          when S_PB_WALK =>
+            if timer_s >= PED_WALK_T then
+              state   <= S_B_GREEN;
+              timer_s <= 0;
+            end if;
+
+          when S_B_GREEN =>
+           
+            if Sa = '0' and Sb = '1' then
+              b_ext_req <= '1';
+            end if;
+            if timer_s = B_GREEN_BASE and b_ext_req = '1' then
+              timer_s   <= 0;
+              b_ext_req <= '0';
+            elsif timer_s >= B_GREEN_BASE and b_ext_req = '0' then
+              state   <= S_B_YELLOW;
+              timer_s <= 0;
+            end if;
+
+          when S_B_YELLOW =>
+            if timer_s >= YELLOW_T then
+              if ped_req_A = '1' then
+                state     <= S_PA_WALK;
+                ped_req_A <= '0';
+              else
+                state <= S_A_GREEN;
+              end if;
+              timer_s <= 0;
+            end if;
+
+          when S_PA_WALK =>
+            if timer_s >= PED_WALK_T then
+              state   <= S_A_GREEN;
+              timer_s <= 0;
+            end if;
+
+        end case;
+      end if;
+    end if;
+  end process;
+
+
+A_R <= '1' when (state = S_B_GREEN or state = S_B_YELLOW or state = S_PB_WALK or state = S_PA_WALK)
+       else '0';
+
+A_Y <= '1' when state = S_A_YELLOW else '0';
+
+A_G <= '1' when (state = S_A_GREEN or state = S_PA_WALK)
+       else '0';
+
+B_R <= '1' when (state = S_A_GREEN or state = S_A_YELLOW or state = S_PA_WALK or state = S_PB_WALK)
+       else '0';
+
+B_Y <= '1' when state = S_B_YELLOW else '0';
+
+B_G <= '1' when (state = S_B_GREEN or state = S_PB_WALK)
+       else '0';
+
+P_A_Walk <= '1' when state = S_PA_WALK else '0';
+  P_A_Dont <= '1' when state /= S_PA_WALK else '0';
+
+  P_B_Walk <= '1' when state = S_PB_WALK else '0';
+  P_B_Dont <= '1' when state /= S_PB_WALK else '0';
+
+
+
+end architecture rtl;
